@@ -26,7 +26,7 @@ pipeline {
                             rm -f /tmp/raw_patch_log.tmp ./patch_report.html /tmp/ansible_rc
 
                             set +e
-                            ansible-playbook -i inventory/hosts ansible-roles/os_patching/patch2.yml \
+                            ansible-playbook -i inventory/hosts ansible-roles/os_patching/patch3.yml \
                                 --private-key="${ANSIBLE_KEY_FILE}" \
                                 -e "target_hosts='${TSERVERS}'" \
                                 -e "EXCLUDE_PKGS='${EXPKGS:-}'" 2>&1 | grep -v "localhost"
