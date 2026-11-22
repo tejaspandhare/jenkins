@@ -201,7 +201,7 @@
         REPORT_DATA_START
         {% for host in groups['patching_execution_group'] | default([]) %}
         HOST_RECORD:{{ host }}
-        {% if host in ansible_play_hosts %}
+        {% if hostvars[host]['baseline_kernel'] is defined %}
         OS:{{ hostvars[host]['ansible_distribution'] | default('Unknown') }} {{ hostvars[host]['ansible_distribution_version'] | default('') }}
         OLD_KERNEL:{{ hostvars[host]['baseline_kernel'] | default('Unknown') }}
         NEW_KERNEL:{{ hostvars[host]['ansible_kernel'] | default('Unknown') }}
@@ -234,3 +234,4 @@
         {% endfor %}
         REPORT_DATA_END
         EOF
+
