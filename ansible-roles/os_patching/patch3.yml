@@ -1,21 +1,31 @@
 ---
 # ==========================================================
-# PLAY 1: DYNAMIC INVENTORY SETUP
+# PLAY 1: DYNAMIC INVENTORY SCOPE & VALIDATION
 # ==========================================================
-- name: Parse and Map Dynamic Target Scope
+- name: Parse and Validate Dynamic Target Scope
   hosts: localhost
   gather_facts: false
   vars:
     target_hosts: ""
   tasks:
-    - name: Append target nodes to execution context
-      ansible.builtin.add_host:
-        name: "{{ item.strip() }}"
-        groups: patching_execution_group
+    - name: Initialize target tracking lists
+      ansible.builtin.set_fact:
+        known_inventory_hosts: "{{ groups['all'] | default([]) }}"
+        valid_target_hosts: []
+        missing_inventory_hosts: []
+
+    - name: Classify requested hosts against inventory
+      ansible.builtin.set_fact:
+        valid_target_hosts: "{{ valid_target_hosts + ([item.strip()] if item.strip() in known_inventory_hosts else []) }}"
+        missing_inventory_hosts: "{{ missing_inventory_hosts + ([item.strip()] if item.strip() not in known_inventory_hosts else []) }}"
       loop: "{{ target_hosts.split(';') }}"
       when: target_hosts.strip() != ""
-      loop_control:
-        label: "{{ item.strip() }}"
+
+    - name: Add valid inventory hosts to patching execution group
+      ansible.builtin.add_host:
+        name: "{{ item }}"
+        groups: patching_execution_group
+      loop: "{{ valid_target_hosts }}"
 
 # ==========================================================
 # PLAY 2: ENTERPRISE PATCHING ENGINE & TELEMETRY
@@ -192,14 +202,19 @@
         group: root
         mode: '0600'
 
+# ==========================================================
+# PLAY 3: WRITE UNIFIED TELEMETRY LOG (RUNS EVEN IF ALL HOSTS FAIL/MISSING)
+# ==========================================================
+- name: Generate Final Telemetry Report Data
+  hosts: localhost
+  gather_facts: false
+  tasks:
     - name: Buffer telemetry metrics to text file quietly
-      run_once: true
-      delegate_to: localhost
       changed_when: false
       ansible.builtin.shell: |
         cat << 'EOF' > /tmp/raw_patch_log.tmp
         REPORT_DATA_START
-        {% for host in groups['patching_execution_group'] | default([]) %}
+        {% for host in valid_target_hosts | default([]) %}
         HOST_RECORD:{{ host }}
         {% if hostvars[host]['baseline_kernel'] is defined %}
         OS:{{ hostvars[host]['ansible_distribution'] | default('Unknown') }} {{ hostvars[host]['ansible_distribution_version'] | default('') }}
@@ -232,6 +247,16 @@
         {% endif %}
         HOST_RECORD_END
         {% endfor %}
+        {% for host in missing_inventory_hosts | default([]) %}
+        HOST_RECORD:{{ host }}
+        OS:N/A
+        OLD_KERNEL:N/A
+        NEW_KERNEL:N/A
+        UPDATED:No
+        REBOOT:No
+        STATUS:HOST NOT FOUND IN INVENTORY
+        PATCHED_PACKAGES_START
+        PATCHED_PACKAGES_END
+        HOST_RECORD_END
+        {% endfor %}
         REPORT_DATA_END
-        EOF
-
