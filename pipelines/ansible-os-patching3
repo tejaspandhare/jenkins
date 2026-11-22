@@ -22,14 +22,17 @@ pipeline {
                 withCredentials([file(credentialsId: 'automation-key', variable: 'ANSIBLE_KEY_FILE')]) {
                     withEnv(["TSERVERS=${params.SERVER_NAME}", "EXPKGS=${params.EXCLUDE_PKGS}"]) {
                         sh '''#!/bin/bash
-                            set -euo pipefail
                             mkdir -p /tmp/ansible_tmp
-                            rm -f /tmp/raw_patch_log.tmp ./patch_report.html
+                            rm -f /tmp/raw_patch_log.tmp ./patch_report.html /tmp/ansible_rc
 
+                            set +e
                             ansible-playbook -i inventory/hosts ansible-roles/os_patching/patch2.yml \
                                 --private-key="${ANSIBLE_KEY_FILE}" \
                                 -e "target_hosts='${TSERVERS}'" \
                                 -e "EXCLUDE_PKGS='${EXPKGS:-}'" 2>&1 | grep -v "localhost"
+                            RC=${PIPESTATUS}
+                            echo "$RC" > /tmp/ansible_rc
+                            exit 0
                         '''
                     }
                 }
@@ -40,9 +43,10 @@ pipeline {
                 sh '''#!/bin/bash
                     L="/tmp/raw_patch_log.tmp"
                     O="./patch_report.html"
-                    
+                    RC=$(cat /tmp/ansible_rc 2>/dev/null || echo 1)
+
                     if [ ! -f "$L" ]; then
-                        echo "ERROR: Telemetry log missing — Ansible did not complete."
+                        echo "ERROR: Telemetry log missing — Ansible did not reach report generation."
                         exit 1
                     fi
 
@@ -67,17 +71,26 @@ EOF
                         ST=$(echo "$BLOCK" | grep "STATUS:" | cut -d':' -f2- | xargs || echo "SUCCESS")
                         [ "$OK" != "$NK" ] && KD="${OK} -> ${NK}" || KD="${OK}"
 
-                        echo "<tr><td><b>${H}</b></td><td>${OS}</td><td>${KD}</td><td>${UP}</td><td>${RB}</td><td>${ST}</td></tr>" >> "$O"
+                        if [ "$ST" != "SUCCESS" ]; then
+                            ST_CELL="<b style='color:#dc2626'>${ST}</b>"
+                        else
+                            ST_CELL="<b style='color:#15803d'>${ST}</b>"
+                        fi
+
+                        echo "<tr><td><b>${H}</b></td><td>${OS}</td><td>${KD}</td><td>${UP}</td><td>${RB}</td><td>${ST_CELL}</td></tr>" >> "$O"
                     done
 
                     echo "</table>" >> "$O"
 
                     for H in $HOSTS; do
                         BLOCK=$(awk "/HOST_RECORD:${H}$/,/HOST_RECORD_END/" "$L")
+                        ST=$(echo "$BLOCK" | grep "STATUS:" | cut -d':' -f2- | xargs || echo "SUCCESS")
                         PKGS=$(echo "$BLOCK" | sed -n '/PATCHED_PACKAGES_START/,/PATCHED_PACKAGES_END/p' | grep -v "PATCHED_PACKAGES_" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -v '^$' | sort -k1,1 -k2,2V | awk '{ pkgs[$1]=$2 } END { for (p in pkgs) print p, pkgs[p] }' | sort || true)
 
                         echo "<h3 style='margin-top:28px'>${H} - Package Changes</h3>" >> "$O"
-                        if [ -z "$PKGS" ]; then
+                        if [ "$ST" != "SUCCESS" ]; then
+                            echo "<div style='background:#fef2f2;color:#991b1b;padding:15px;border-radius:6px'>❌ ${ST}</div>" >> "$O"
+                        elif [ -z "$PKGS" ]; then
                             echo "<div style='background:#f0fdf4;color:#166534;padding:15px;border-radius:6px'>✨ System is up to date. No updates applied during this run.</div>" >> "$O"
                         else
                             echo "<table border='1' cellpadding='8' style='border-collapse:collapse;width:100%;background:#fff;border-color:#e2e8f0;font-size:13px'>" >> "$O"
@@ -91,7 +104,12 @@ EOF
                     done
 
                     echo "</body></html>" >> "$O"
-                    exit 0
+
+                    grep -q "HOST NOT FOUND IN INVENTORY" "$L" && RC=1
+                    if [ "$RC" -ne 0 ]; then
+                        echo "WARNING: One or more hosts failed, were unreachable, or were not found in inventory (exit code: $RC)."
+                        exit "$RC"
+                    fi
                 '''
             }
         }
@@ -99,7 +117,7 @@ EOF
     post {
         always {
             archiveArtifacts artifacts: 'patch_report.html', allowEmptyArchive: true
-            sh 'rm -rf /tmp/raw_patch_log.tmp /tmp/ansible_tmp'
+            sh 'rm -rf /tmp/raw_patch_log.tmp /tmp/ansible_tmp /tmp/ansible_rc'
         }
     }
 }
