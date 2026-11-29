@@ -38,6 +38,9 @@
   ansible.builtin.apt:
     update_cache: true
     upgrade: dist
+    force_apt_get: true
+    allow_change_held_packages: false
+    dpkg_options: "Dpkg::Options::=--force-confdef,Dpkg::Options::=--force-confold"
     autoremove: false
   register: patch_cmd_debian
   when: ansible_os_family == "Debian"
@@ -50,6 +53,7 @@
     name: "*"
     state: latest
     update_cache: true
+    exclude: "{{ EXCLUDE_PKGS.split(';') | map('trim') | reject('equalto', '') | list if (EXCLUDE_PKGS is defined and EXCLUDE_PKGS.strip() != '') else omit }}"
   register: patch_cmd_redhat
   when: ansible_os_family == "RedHat"
 
