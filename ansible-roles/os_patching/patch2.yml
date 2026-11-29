@@ -53,15 +53,15 @@
         baseline_kernel: "{{ ansible_kernel }}"
 
     - name: Mark package exclusions BEFORE patching starts (Debian/Ubuntu)
-      when: ansible_os_family == "Debian" and EXCLUDE_PKGS.strip() != ""
+      when:
+        - ansible_os_family == "Debian"
+        - EXCLUDE_PKGS.strip() != ""
+        - item.strip() != ""
       become: true
-      ansible.builtin.dpkg_selections:
-        name: "{{ item.strip() }}"
-        selection: hold
+      ansible.builtin.command: "apt-mark hold {{ item.strip() }}"
       loop: "{{ EXCLUDE_PKGS.split(';') }}"
       loop_control:
         label: "{{ item.strip() }}"
-      ignore_errors: true
 
     - name: Execute Precheck Suite
       ansible.builtin.include_role:
@@ -117,15 +117,15 @@
               register: apt_upgrade_result
 
     - name: Unhold package exclusions (Debian/Ubuntu)
-      when: ansible_os_family == "Debian" and EXCLUDE_PKGS.strip() != ""
+      when:
+        - ansible_os_family == "Debian"
+        - EXCLUDE_PKGS.strip() != ""
+        - item.strip() != ""
       become: true
-      ansible.builtin.dpkg_selections:
-        name: "{{ item.strip() }}"
-        selection: install
+      ansible.builtin.command: "apt-mark unhold {{ item.strip() }}"
       loop: "{{ EXCLUDE_PKGS.split(';') }}"
       loop_control:
         label: "{{ item.strip() }}"
-      ignore_errors: true
 
     - name: Force apply outstanding items (RedHat/CentOS)
       when: ansible_os_family == "RedHat"
