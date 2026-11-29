@@ -52,6 +52,17 @@
       ansible.builtin.set_fact:
         baseline_kernel: "{{ ansible_kernel }}"
 
+    - name: Mark package exclusions BEFORE patching starts (Debian/Ubuntu)
+      when: ansible_os_family == "Debian" and EXCLUDE_PKGS.strip() != ""
+      become: true
+      ansible.builtin.dpkg_selections:
+        name: "{{ item.strip() }}"
+        selection: hold
+      loop: "{{ EXCLUDE_PKGS.split(';') }}"
+      loop_control:
+        label: "{{ item.strip() }}"
+      ignore_errors: true
+
     - name: Execute Precheck Suite
       ansible.builtin.include_role:
         name: precheck
@@ -65,17 +76,6 @@
       become: true
       ansible.builtin.apt:
         update_cache: true
-
-    - name: Mark package exclusions (Debian/Ubuntu)
-      when: ansible_os_family == "Debian" and EXCLUDE_PKGS.strip() != ""
-      become: true
-      ansible.builtin.dpkg_selections:
-        name: "{{ item.strip() }}"
-        selection: hold
-      loop: "{{ EXCLUDE_PKGS.split(';') }}"
-      loop_control:
-        label: "{{ item.strip() }}"
-      ignore_errors: true
 
     - name: Execute Core System Upgrade Loop
       when: ansible_os_family == "Debian"
