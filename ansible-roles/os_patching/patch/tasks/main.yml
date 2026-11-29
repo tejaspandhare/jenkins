@@ -22,7 +22,21 @@
       status: "IN_PROGRESS"
 
 # ------------------------------
-# 1. Ensure Ubuntu kernel meta-package exists
+# 1. Hold excluded packages before upgrading (Debian/Ubuntu)
+# ------------------------------
+- name: Hold excluded packages (Debian/Ubuntu)
+  ansible.builtin.command: "apt-mark hold {{ item.strip() }}"
+  loop: "{{ EXCLUDE_PKGS.split(';') }}"
+  when:
+    - ansible_os_family == "Debian"
+    - EXCLUDE_PKGS is defined
+    - EXCLUDE_PKGS.strip() != ""
+    - item.strip() != ""
+  loop_control:
+    label: "{{ item.strip() }}"
+
+# ------------------------------
+# 2. Ensure Ubuntu kernel meta-package exists
 # ------------------------------
 - name: Ensure Ubuntu kernel meta-package exists
   ansible.builtin.apt:
@@ -32,7 +46,7 @@
     - ansible_distribution == "Ubuntu"
 
 # ------------------------------
-# 2. Patch Debian/Ubuntu
+# 3. Patch Debian/Ubuntu
 # ------------------------------
 - name: Patch Debian/Ubuntu
   ansible.builtin.apt:
@@ -40,13 +54,13 @@
     upgrade: dist
     force_apt_get: true
     allow_change_held_packages: false
-    dpkg_options: "Dpkg::Options::=--force-confdef,Dpkg::Options::=--force-confold"
+    dpkg_options: "force-confdef,force-confold"
     autoremove: false
   register: patch_cmd_debian
   when: ansible_os_family == "Debian"
 
 # ------------------------------
-# 3. Patch RedHat Family
+# 4. Patch RedHat Family
 # ------------------------------
 - name: Patch RedHat family
   ansible.builtin.dnf:
@@ -58,7 +72,7 @@
   when: ansible_os_family == "RedHat"
 
 # ------------------------------
-# 4. Patch SUSE Family
+# 5. Patch SUSE Family
 # ------------------------------
 - name: Patch SUSE family
   community.general.zypper:
@@ -68,7 +82,7 @@
   when: ansible_os_family == "Suse"
 
 # ------------------------------
-# 5. Detect newest installed kernel
+# 6. Detect newest installed kernel
 # ------------------------------
 - name: Detect latest installed kernel
   ansible.builtin.shell: |
@@ -83,7 +97,7 @@
   failed_when: false
 
 # ------------------------------
-# 6. Normalize kernel value
+# 7. Normalize kernel value
 # ------------------------------
 - name: Normalize latest kernel value
   ansible.builtin.set_fact:
@@ -95,7 +109,7 @@
       }}
 
 # ------------------------------
-# 7. Determine system package changed state
+# 8. Determine system package changed state
 # ------------------------------
 - name: Determine if any updates were applied
   ansible.builtin.set_fact:
@@ -107,7 +121,7 @@
       }}
 
 # ------------------------------
-# 8. Update patch result
+# 9. Update patch result
 # ------------------------------
 - name: Update patch result
   ansible.builtin.set_fact:
@@ -122,7 +136,7 @@
       }}
 
 # ------------------------------
-# 9. Display patch summary
+# 10. Display patch summary
 # ------------------------------
 - name: Show patch summary
   ansible.builtin.debug:
