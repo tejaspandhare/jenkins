@@ -197,7 +197,7 @@
         mode: '0600'
 
 # ==========================================================
-# PLAY 3: WRITE UNIFIED TELEMETRY LOG (RUNS EVEN IF ALL HOSTS FAIL/MISSING)
+# PLAY 3: WRITE UNIFIED TELEMETRY LOG
 # ==========================================================
 - name: Generate Final Telemetry Report Data
   hosts: localhost
